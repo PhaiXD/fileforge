@@ -77,6 +77,26 @@ class PluginManager:
                     if not self._validate_manifest(manifest):
                         print(f"[PluginManager] Invalid manifest in {plugin_dir.name}, skipping")
                         continue
+
+                    # Filter out tools whose executable/command file is missing on disk
+                    valid_tools = []
+                    for tool in manifest.get("tools", []):
+                        cmd = tool.get("command")
+                        if not cmd:
+                            print(f"[PluginManager] Skipping tool '{tool.get('id')}' in {plugin_dir.name}: missing command")
+                            continue
+                        executable = plugin_dir / cmd
+                        if not executable.is_file():
+                            print(f"[PluginManager] Skipping tool '{tool.get('id')}' in {plugin_dir.name}: file not found ({executable})")
+                            continue
+                        valid_tools.append(tool)
+
+                    if not valid_tools:
+                        print(f"[PluginManager] Plugin {plugin_dir.name} has no runnable tool files, skipping")
+                        continue
+
+                    manifest["tools"] = valid_tools
+
                     # Attach the resolved directory so execute() can find the binary
                     manifest["_dir"] = str(plugin_dir)
                     

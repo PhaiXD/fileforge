@@ -191,6 +191,7 @@ function showZipDownloadModal(blob, filename) {
         }
     };
     
+    modal.style.display = '';
     modal.classList.add('active');
 }
 

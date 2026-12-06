@@ -84,20 +84,343 @@
         return (filename.split('.').pop() || '').toLowerCase();
     }
 
+    function normalizeExt(ext) {
+        if (ext === 'jpeg') return 'jpg';
+        if (ext === 'heif') return 'heic';
+        return ext;
+    }
+
+    function allFilesSameFormat() {
+        if (files.length <= 1) return false;
+        const firstExt = normalizeExt(files[0].ext);
+        return files.every(f => normalizeExt(f.ext) === firstExt);
+    }
+
     // ─── State ─────────────────────────────────────────────────
     let files = []; // Array of { id, file, ext, selectedTarget, status }
     let fileIdCounter = 0;
     let openDropdownId = null;
+    const fetchState = {
+        url: '',
+        format: 'mp4',
+        quality: '',
+        info: null,
+        loadingInfo: false,
+        downloading: false,
+        statusMsg: '',
+        statusType: '',
+    };
 
     // ─── Render ────────────────────────────────────────────────
     function render() {
         const box = document.getElementById('smart-convert-box');
         if (!box) return;
 
+        if (window.currentMode === 'fetch') {
+            renderFetch(box);
+            return;
+        }
+
         if (files.length === 0) {
             renderEmpty(box);
         } else {
             renderFileList(box);
+        }
+    }
+
+    function renderFetch(box) {
+        const hasUrl = fetchState.url.trim().length > 0;
+        const isBusy = fetchState.loadingInfo || fetchState.downloading;
+
+        let infoHtml = '';
+        if (fetchState.info) {
+            const info = fetchState.info;
+            infoHtml = `
+                <div class="sc-fetch-info">
+                    ${info.thumbnail ? `<img src="${escapeHtml(info.thumbnail)}" alt="Thumbnail" class="sc-fetch-thumb">` : ''}
+                    <div class="sc-fetch-info-text">
+                        <div class="sc-fetch-info-title">${escapeHtml(info.title || 'Media')}</div>
+                        <div class="sc-fetch-info-meta">${escapeHtml(info.uploader || '')}${info.duration_string ? ' · ' + escapeHtml(info.duration_string) : ''}</div>
+                    </div>
+                </div>
+            `;
+        }
+
+        const FETCH_FORMATS = [
+            { value: 'mp4', icon: '🎬', label: 'MP4', sub: 'Video' },
+            { value: 'mp3', icon: '🎵', label: 'MP3', sub: 'Audio' },
+        ];
+        const activeFmt = FETCH_FORMATS.find(f => f.value === fetchState.format) || FETCH_FORMATS[0];
+
+        let qualityHtml = '';
+        if (fetchState.format === 'mp4' && fetchState.info?.formats?.length) {
+            const qLabel = fetchState.quality || 'Best Quality';
+            qualityHtml = `
+                <button type="button" id="sc-fetch-quality-btn" class="sc-modern-select-btn sc-quality-btn" ${isBusy ? 'disabled' : ''} title="Video Quality">
+                    <span class="sc-modern-select-icon">⚡</span>
+                    <span class="sc-modern-select-text">
+                        <span class="sc-modern-select-label">${escapeHtml(qLabel)}</span>
+                    </span>
+                    <svg class="sc-modern-select-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                </button>
+            `;
+        }
+
+        let statusHtml = '';
+        if (fetchState.downloading) {
+            statusHtml = `
+                <div class="sc-fetch-status info">
+                    <div class="sc-spinner"></div>
+                    <span>Downloading ${fetchState.format.toUpperCase()}...</span>
+                </div>
+            `;
+        } else if (fetchState.statusMsg) {
+            statusHtml = `<div class="sc-fetch-status ${fetchState.statusType}">${escapeHtml(fetchState.statusMsg)}</div>`;
+        }
+
+        box.innerHTML = `
+            <div class="sc-fetch">
+                <div class="sc-upload-icon">
+                    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                        <polyline points="7 10 12 15 17 10"/>
+                        <line x1="12" y1="15" x2="12" y2="3"/>
+                    </svg>
+                </div>
+                <h3 class="sc-title">Paste a URL to fetch</h3>
+                <p class="sc-subtitle">YouTube, TikTok, and more — choose a format and download.</p>
+
+                <div class="sc-fetch-row">
+                    <input type="url" id="sc-fetch-url" class="sc-fetch-input" placeholder="https://youtube.com/watch?v=... or TikTok URL" ${isBusy ? 'disabled' : ''}>
+                    <button type="button" id="sc-fetch-format-btn" class="sc-modern-select-btn" ${isBusy ? 'disabled' : ''} title="Output Format">
+                        <span class="sc-modern-select-icon">${activeFmt.icon}</span>
+                        <span class="sc-modern-select-text">
+                            <span class="sc-modern-select-label">${activeFmt.label}</span>
+                            <span class="sc-modern-select-sub">${activeFmt.sub}</span>
+                        </span>
+                        <svg class="sc-modern-select-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                    </button>
+                    ${qualityHtml}
+                </div>
+
+                ${infoHtml}
+
+                <div class="sc-fetch-actions">
+                    <button type="button" id="sc-fetch-info-btn" class="sc-add-more-btn" ${!hasUrl || isBusy ? 'disabled' : ''}>
+                        ${fetchState.loadingInfo ? 'Loading Info...' : '🔍 Fetch Info'}
+                    </button>
+                    <button type="button" id="sc-fetch-download-btn" class="sc-select-btn" ${!hasUrl || isBusy ? 'disabled' : ''}>
+                        ⬇️ Download ${fetchState.format.toUpperCase()}
+                    </button>
+                </div>
+
+                ${statusHtml}
+            </div>
+        `;
+
+        const urlInput = box.querySelector('#sc-fetch-url');
+        const formatBtn = box.querySelector('#sc-fetch-format-btn');
+        const qualityBtn = box.querySelector('#sc-fetch-quality-btn');
+        const infoBtn = box.querySelector('#sc-fetch-info-btn');
+        const downloadBtn = box.querySelector('#sc-fetch-download-btn');
+
+        urlInput.value = fetchState.url;
+
+        urlInput.addEventListener('input', (e) => {
+            const newUrl = e.target.value;
+            if (newUrl.trim() !== fetchState.url.trim()) {
+                fetchState.info = null;
+                fetchState.quality = '';
+                fetchState.statusMsg = '';
+            }
+            fetchState.url = newUrl;
+            const enabled = newUrl.trim().length > 0 && !fetchState.loadingInfo && !fetchState.downloading;
+            infoBtn.disabled = !enabled;
+            downloadBtn.disabled = !enabled;
+        });
+
+        urlInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && fetchState.url.trim() && !isBusy) {
+                e.preventDefault();
+                downloadFetchedMedia();
+            }
+        });
+
+        formatBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openFetchMenu(formatBtn, FETCH_FORMATS.map(f => ({
+                value: f.value,
+                icon: f.icon,
+                label: f.label,
+                sub: f.value === 'mp4' ? 'Video with audio' : 'Audio only',
+                selected: fetchState.format === f.value,
+            })), (val) => {
+                fetchState.format = val;
+                if (fetchState.format !== 'mp4') fetchState.quality = '';
+                render();
+            });
+        });
+
+        if (qualityBtn) {
+            qualityBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const items = [
+                    { value: '', icon: '✨', label: 'Best Quality', sub: 'Highest available', selected: !fetchState.quality },
+                    ...fetchState.info.formats.map(f => ({
+                        value: f.quality,
+                        icon: '📺',
+                        label: f.quality,
+                        sub: (f.ext || 'mp4').toUpperCase(),
+                        selected: fetchState.quality === f.quality,
+                    })),
+                ];
+                openFetchMenu(qualityBtn, items, (val) => {
+                    fetchState.quality = val;
+                    render();
+                });
+            });
+        }
+
+        infoBtn.addEventListener('click', fetchUrlInfo);
+        downloadBtn.addEventListener('click', downloadFetchedMedia);
+    }
+
+    function openFetchMenu(anchorBtn, items, onSelect) {
+        const wasOpenForSame = document.getElementById('sc-dropdown-wrapper')?.dataset.anchorId === anchorBtn.id;
+        closeDropdown();
+        if (wasOpenForSame) return;
+
+        anchorBtn.classList.add('open');
+
+        const menuItemsHtml = items.map(it => `
+            <button type="button" class="sc-modern-menu-item ${it.selected ? 'selected' : ''}" data-value="${escapeHtml(it.value)}">
+                <span class="sc-modern-menu-icon">${it.icon}</span>
+                <span class="sc-modern-menu-info">
+                    <span class="sc-modern-menu-label">${escapeHtml(it.label)}</span>
+                    ${it.sub ? `<span class="sc-modern-menu-sub">${escapeHtml(it.sub)}</span>` : ''}
+                </span>
+                ${it.selected ? '<span class="sc-modern-menu-check">✓</span>' : ''}
+            </button>
+        `).join('');
+
+        const rect = anchorBtn.getBoundingClientRect();
+        const wrapper = document.createElement('div');
+        wrapper.id = 'sc-dropdown-wrapper';
+        wrapper.dataset.anchorId = anchorBtn.id;
+        wrapper.className = 'sc-dropdown-wrapper';
+        wrapper.innerHTML = `<div class="sc-modern-menu">${menuItemsHtml}</div>`;
+        wrapper.style.position = 'fixed';
+        wrapper.style.top = (rect.bottom + 6) + 'px';
+        wrapper.style.left = rect.left + 'px';
+        wrapper.style.minWidth = Math.max(rect.width, 190) + 'px';
+        wrapper.style.zIndex = '9999';
+
+        document.body.appendChild(wrapper);
+
+        requestAnimationFrame(() => {
+            const menuRect = wrapper.getBoundingClientRect();
+            if (menuRect.right > window.innerWidth - 12) {
+                wrapper.style.left = Math.max(12, window.innerWidth - menuRect.width - 12) + 'px';
+            }
+            if (menuRect.bottom > window.innerHeight - 12) {
+                wrapper.style.top = Math.max(12, rect.top - menuRect.height - 6) + 'px';
+            }
+        });
+
+        wrapper.querySelectorAll('.sc-modern-menu-item').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const val = btn.dataset.value;
+                closeDropdown();
+                onSelect(val);
+            });
+        });
+
+        setTimeout(() => {
+            document.addEventListener('click', handleOutsideClick);
+        }, 10);
+    }
+
+    async function fetchUrlInfo() {
+        const url = fetchState.url.trim();
+        if (!url) {
+            showToast('Please paste a URL first', 'warning');
+            return;
+        }
+        fetchState.loadingInfo = true;
+        fetchState.statusMsg = '';
+        render();
+
+        try {
+            const formData = new FormData();
+            formData.append('url', url);
+            const resp = await fetch('/api/media/info', { method: 'POST', body: formData });
+            const result = await resp.json();
+            if (result.success) {
+                fetchState.info = result.data;
+                fetchState.quality = '';
+            } else {
+                fetchState.statusMsg = result.error || 'Failed to fetch media info';
+                fetchState.statusType = 'error';
+                showToast(fetchState.statusMsg, 'error');
+            }
+        } catch (err) {
+            fetchState.statusMsg = 'Failed to fetch media info';
+            fetchState.statusType = 'error';
+            showToast(fetchState.statusMsg, 'error');
+        } finally {
+            fetchState.loadingInfo = false;
+            render();
+        }
+    }
+
+    async function downloadFetchedMedia() {
+        const url = fetchState.url.trim();
+        if (!url) {
+            showToast('Please paste a URL first', 'warning');
+            return;
+        }
+        fetchState.downloading = true;
+        fetchState.statusMsg = '';
+        render();
+
+        try {
+            const formData = new FormData();
+            formData.append('url', url);
+            formData.append('format_type', fetchState.format);
+            if (fetchState.format === 'mp4' && fetchState.quality) {
+                formData.append('quality', fetchState.quality);
+            }
+
+            const resp = await fetch('/api/media/download', { method: 'POST', body: formData });
+            const contentType = resp.headers.get('content-type') || '';
+            if (!resp.ok || contentType.includes('application/json')) {
+                const errData = await resp.json().catch(() => ({}));
+                throw new Error(errData.error || errData.detail || `Download failed (${resp.status})`);
+            }
+
+            const blob = await resp.blob();
+            let filename = `download.${fetchState.format}`;
+            const cd = resp.headers.get('Content-Disposition');
+            if (cd) {
+                const utf8Match = cd.match(/filename\*=UTF-8''([^;]+)/i);
+                const basicMatch = cd.match(/filename="?([^";]+)"?/i);
+                if (utf8Match) filename = decodeURIComponent(utf8Match[1]);
+                else if (basicMatch) filename = basicMatch[1];
+            }
+
+            downloadBlob(blob, filename);
+            fetchState.statusMsg = `Downloaded: ${filename}`;
+            fetchState.statusType = 'success';
+            showToast(`Downloaded ${filename}`, 'success');
+        } catch (err) {
+            console.error('Fetch download error:', err);
+            fetchState.statusMsg = err.message || 'Download failed';
+            fetchState.statusType = 'error';
+            showToast(fetchState.statusMsg, 'error');
+        } finally {
+            fetchState.downloading = false;
+            render();
         }
     }
 
@@ -341,11 +664,37 @@
 
         // Bind format selection
         dropdown.querySelectorAll('.sc-dropdown-item').forEach(item => {
-            item.addEventListener('click', (e) => {
+            item.addEventListener('click', async (e) => {
                 e.stopPropagation();
-                fileItem.selectedTarget = item.dataset.format;
+                const chosenFormat = item.dataset.format;
+                fileItem.selectedTarget = chosenFormat;
+                if (fileItem.status === 'done' || fileItem.status === 'error') {
+                    fileItem.status = null;
+                }
                 closeDropdown();
                 render();
+
+                // If >1 files and all share the same source format, offer to apply to all
+                const hasOthersToUpdate = files.some(f => f.id !== fileItem.id && f.selectedTarget !== chosenFormat);
+                if (allFilesSameFormat() && hasOthersToUpdate && typeof window.customConfirm === 'function') {
+                    const srcLabel = normalizeExt(files[0].ext).toUpperCase();
+                    const tgtLabel = (FORMAT_INFO[chosenFormat]?.label || chosenFormat.toUpperCase());
+                    const applyAll = await window.customConfirm(
+                        `All ${files.length} files are <strong>${srcLabel}</strong>. Do you want to change the output format for all of them to <strong>${tgtLabel}</strong>?`,
+                        'Apply to All Files?',
+                        '🔄'
+                    );
+                    if (applyAll) {
+                        files.forEach(f => {
+                            f.selectedTarget = chosenFormat;
+                            if (f.status === 'done' || f.status === 'error') {
+                                f.status = null;
+                            }
+                        });
+                        render();
+                        showToast(`Set output format to ${tgtLabel} for all ${files.length} files`, 'success');
+                    }
+                }
             });
         });
 
@@ -365,6 +714,7 @@
     function closeDropdown() {
         const el = document.getElementById('sc-dropdown-wrapper');
         if (el) el.remove();
+        document.querySelectorAll('.sc-modern-select-btn.open').forEach(b => b.classList.remove('open'));
         openDropdownId = null;
         document.removeEventListener('click', handleOutsideClick);
     }
@@ -408,6 +758,7 @@
                 status: null,
             });
         }
+        window.renderSmartConvert = render;
         render();
     }
 
@@ -442,6 +793,7 @@
             item.status = 'error';
             showToast(`Error handling ${item.file.name}: ${err.message}`, 'error');
         }
+        window.renderSmartConvert = render;
         render();
     }
 
@@ -459,7 +811,8 @@
                     const btnClose = modal.querySelector('.btn-cancel');
                     
                     const cleanup = () => {
-                        modal.style.display = 'none';
+                        modal.style.display = '';
+                        modal.classList.remove('active');
                         btnZip.removeEventListener('click', onZip);
                         btnMult.removeEventListener('click', onMult);
                         if (btnClose) btnClose.removeEventListener('click', onCancel);
@@ -656,20 +1009,23 @@
         const box = document.getElementById('smart-convert-box');
         if (!box) return;
 
-        // Drag & drop
+        // Drag & drop (disabled in Fetch mode)
         box.addEventListener('dragover', (e) => {
+            if (window.currentMode === 'fetch') return;
             e.preventDefault();
             e.stopPropagation();
             box.classList.add('drag-over');
         });
 
         box.addEventListener('dragenter', (e) => {
+            if (window.currentMode === 'fetch') return;
             e.preventDefault();
             e.stopPropagation();
             box.classList.add('drag-over');
         });
 
         box.addEventListener('dragleave', (e) => {
+            if (window.currentMode === 'fetch') return;
             e.preventDefault();
             e.stopPropagation();
             // Only remove if leaving the box itself
@@ -679,6 +1035,7 @@
         });
 
         box.addEventListener('drop', (e) => {
+            if (window.currentMode === 'fetch') return;
             e.preventDefault();
             e.stopPropagation();
             box.classList.remove('drag-over');
@@ -697,6 +1054,7 @@
             });
         }
 
+        window.renderSmartConvert = render;
         render();
     }
 

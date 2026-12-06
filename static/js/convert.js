@@ -1022,9 +1022,11 @@ function openPreviewModal(file) {
         unsupported.style.display = 'block';
     }
     
+    modal.style.display = '';
     modal.classList.add('active');
     
     const closeModal = () => {
+        modal.style.display = '';
         modal.classList.remove('active');
         if (objectUrl) {
             setTimeout(() => URL.revokeObjectURL(objectUrl), 100);

@@ -128,10 +128,12 @@ function switchMode(mode) {
         btn.classList.toggle('active', btn.dataset.mode === mode);
     });
     
-    // Hide smart-convert-box in Fetch mode
     const scBox = document.getElementById('smart-convert-box');
     if (scBox) {
-        scBox.style.display = (mode === 'fetch') ? 'none' : 'block';
+        scBox.style.display = 'block';
+    }
+    if (typeof window.renderSmartConvert === 'function') {
+        window.renderSmartConvert();
     }
     
     renderTools();
@@ -277,17 +279,79 @@ window.buildPaginationHTML = function(currentPage, totalPages) {
     return html;
 };
 
+function getHiddenNativeTools() {
+    try {
+        return JSON.parse(localStorage.getItem('fileforge_hidden_native') || '[]');
+    } catch (e) {
+        return [];
+    }
+}
+
+const TOOL_PANEL_MAP = {
+    'yt-mp4': 'panel-yt-mp4',
+    'yt-mp3': 'panel-yt-mp3',
+    'tiktok-mp4': 'panel-tiktok-mp4',
+    'tiktok-mp3': 'panel-tiktok-mp3',
+    'mp4-mp3': 'panel-media-convert',
+    'mp4-m4a': 'panel-media-convert',
+    'mov-mp3': 'panel-media-convert',
+    'mov-m4a': 'panel-media-convert',
+    'webm-mp3': 'panel-media-convert',
+    'mp4-gif': 'panel-media-convert',
+    'mov-gif': 'panel-media-convert',
+    'webm-gif': 'panel-media-convert',
+    'mov-mp4': 'panel-media-convert',
+    'webm-mp4': 'panel-media-convert',
+    'av1-mp4': 'panel-media-convert',
+    'wav-mp3': 'panel-media-convert',
+    'wav-m4a': 'panel-media-convert',
+    'm4a-mp3': 'panel-media-convert',
+    'pdf-to-jpg': 'panel-pdf-to-image',
+    'pdf-png': 'panel-pdf-to-image',
+    'pdf-word': 'panel-pdf-word',
+    'word-pdf': 'panel-word-pdf',
+    'excel-pdf': 'panel-excel-pdf',
+    'images-to-pdf': 'panel-images-to-pdf',
+    'pdf-extract': 'panel-pdf-extract',
+    'pdf-merge': 'panel-pdf-merge',
+    'pdf-compress': 'panel-pdf-compress',
+    'image-compress': 'panel-image-compress',
+    'png-jpg': 'panel-img-convert',
+    'webp-jpg': 'panel-img-convert',
+    'heic-jpg': 'panel-img-convert',
+    'jpg-png': 'panel-img-convert',
+    'webp-png': 'panel-img-convert',
+    'heic-png': 'panel-img-convert',
+    'jpg-webp': 'panel-img-convert',
+    'png-webp': 'panel-img-convert',
+    'heic-webp': 'panel-img-convert',
+    'avif-jpg': 'panel-img-convert',
+    'avif-png': 'panel-img-convert',
+    'avif-webp': 'panel-img-convert',
+    'jpg-avif': 'panel-img-convert',
+    'png-avif': 'panel-img-convert',
+    'webp-avif': 'panel-img-convert',
+    'to-avif': 'panel-img-convert',
+    'image-pdf': 'panel-img-convert',
+    'ai-pdf': 'panel-ai-pdf',
+    'ai-video': 'panel-ai-video',
+};
+
+function hasToolPanel(toolId) {
+    const panelId = TOOL_PANEL_MAP[toolId];
+    return Boolean(panelId && document.getElementById(panelId));
+}
+
 function renderTools() {
     if (typeof renderStoreTools === 'function') renderStoreTools();
     const grid = document.getElementById('tool-grid');
     const storeUninstalledGrid = document.getElementById('store-uninstalled-grid');
     if (!grid) return;
 
-    let nativeTools = window.TOOLS[currentMode] || [];
-    try {
-        const hiddenNative = JSON.parse(localStorage.getItem('fileforge_hidden_native') || '[]');
-        nativeTools = nativeTools.filter(t => !hiddenNative.includes(t.id));
-    } catch(e) {}
+    const hiddenNative = getHiddenNativeTools();
+    let nativeTools = (window.TOOLS[currentMode] || []).filter(
+        t => t.active !== false && hasToolPanel(t.id) && !hiddenNative.includes(t.id)
+    );
     let mergedTools = [...nativeTools];
     let storeTools = [];
     
@@ -549,6 +613,13 @@ function renderTools() {
 }
 
 function showPanel(toolId) {
+    const panelId = TOOL_PANEL_MAP[toolId];
+    const panel = panelId ? document.getElementById(panelId) : null;
+    if (!panel) {
+        console.warn(`[FileForge] Panel not found for tool: ${toolId}`);
+        return;
+    }
+
     // Hide grid, show tool panel
     document.getElementById('tool-grid-section').style.display = 'none';
     const sidebar = document.getElementById('sidebar-filters');
@@ -559,69 +630,18 @@ function showPanel(toolId) {
     const scBox = document.getElementById('smart-convert-box');
     if (scBox) scBox.style.display = 'none';
 
-    // Hide all panels
-    document.querySelectorAll('.tool-panel').forEach(p => p.classList.remove('active'));
+    // Hide all panels (clear inline display so CSS .active controls visibility)
+    document.querySelectorAll('.tool-panel').forEach(p => {
+        p.classList.remove('active');
+        p.style.display = '';
+    });
 
-    // Map tool IDs to panel IDs
-    const panelMap = {
-        'yt-mp4': 'panel-yt-mp4',
-        'yt-mp3': 'panel-yt-mp3',
-        'tiktok-mp4': 'panel-tiktok-mp4',
-        'tiktok-mp3': 'panel-tiktok-mp3',
-        'mp4-mp3': 'panel-media-convert',
-        'mp4-m4a': 'panel-media-convert',
-        'mov-mp3': 'panel-media-convert',
-        'mov-m4a': 'panel-media-convert',
-        'webm-mp3': 'panel-media-convert',
-        'mp4-gif': 'panel-media-convert',
-        'mov-gif': 'panel-media-convert',
-        'webm-gif': 'panel-media-convert',
-        'mov-mp4': 'panel-media-convert',
-        'webm-mp4': 'panel-media-convert',
-        'av1-mp4': 'panel-media-convert',
-        'wav-mp3': 'panel-media-convert',
-        'wav-m4a': 'panel-media-convert',
-        'm4a-mp3': 'panel-media-convert',
-        'pdf-to-jpg': 'panel-pdf-to-image',
-        'pdf-png': 'panel-pdf-to-image',
-        'pdf-word': 'panel-pdf-word',
-        'word-pdf': 'panel-word-pdf',
-        'excel-pdf': 'panel-excel-pdf',
-        'images-to-pdf': 'panel-images-to-pdf',
-        'pdf-extract': 'panel-pdf-extract',
-        'pdf-merge': 'panel-pdf-merge',
-        'pdf-compress': 'panel-pdf-compress',
-        'image-compress': 'panel-image-compress',
-        'png-jpg': 'panel-img-convert',
-        'webp-jpg': 'panel-img-convert',
-        'heic-jpg': 'panel-img-convert',
-        'jpg-png': 'panel-img-convert',
-        'webp-png': 'panel-img-convert',
-        'heic-png': 'panel-img-convert',
-        'jpg-webp': 'panel-img-convert',
-        'png-webp': 'panel-img-convert',
-        'heic-webp': 'panel-img-convert',
-        'avif-jpg': 'panel-img-convert',
-        'avif-png': 'panel-img-convert',
-        'avif-webp': 'panel-img-convert',
-        'jpg-avif': 'panel-img-convert',
-        'png-avif': 'panel-img-convert',
-        'webp-avif': 'panel-img-convert',
-        'to-avif': 'panel-img-convert',
-        'image-pdf': 'panel-img-convert',
-        'ai-pdf': 'panel-ai-pdf',
-        'ai-video': 'panel-ai-video',
-    };
+    panel.style.display = '';
+    panel.classList.add('active');
+    currentPanel = toolId;
 
-    const panelId = panelMap[toolId];
-    if (panelId) {
-        const panel = document.getElementById(panelId);
-        if (panel) {
-            panel.classList.add('active');
-            currentPanel = toolId;
-            
-            // Configure generic image convert panel
-            if (panelId === 'panel-img-convert') {
+    // Configure generic image convert panel
+    if (panelId === 'panel-img-convert') {
                 const IMG_CONVERT_CONFIG = {
                     'png-jpg':   { title: 'PNG to JPG',   accept: '.png', hint: 'Supports .png files', format: 'jpg', btnText: '🖼️ Convert to JPG', ext: 'PNG' },
                     'webp-jpg':  { title: 'WEBP to JPG',  accept: '.webp', hint: 'Supports .webp files', format: 'jpg', btnText: '🌐 Convert to JPG', ext: 'WEBP' },
@@ -715,14 +735,12 @@ function showPanel(toolId) {
                     if (panel._resetFiles) panel._resetFiles();
                 }
             }
-        }
-    }
 }
 
 function hidePanel() {
     document.querySelectorAll('.tool-panel').forEach(p => {
         p.classList.remove('active');
-        p.style.display = 'none';
+        p.style.display = '';
     });
     document.getElementById('tool-grid-section').style.display = 'block';
     const sidebar = document.getElementById('sidebar-filters');
@@ -734,7 +752,7 @@ function hidePanel() {
     
     const scBox = document.getElementById('smart-convert-box');
     if (scBox) {
-        scBox.style.display = (currentMode === 'fetch') ? 'none' : 'block';
+        scBox.style.display = 'block';
     }
     
     currentPanel = null;
@@ -760,9 +778,11 @@ const AI_TOOLS = [
 
 function getAllTools() {
     const allTools = [];
+    const hiddenNative = getHiddenNativeTools();
     for (const [mode, tools] of Object.entries(window.TOOLS)) {
         if (Array.isArray(tools)) {
             tools.forEach(tool => {
+                if (tool.active === false || !hasToolPanel(tool.id) || hiddenNative.includes(tool.id)) return;
                 allTools.push({
                     ...tool,
                     category: mode,
@@ -784,6 +804,7 @@ function getAllTools() {
                         desc: tool.description,
                         icon: tool.icon || plugin.icon || '🧩',
                         color: 'var(--accent-purple)',
+                        active: true,
                         category: 'Plugin',
                         categoryKey: 'plugin',
                         mode: tool.mode,
@@ -863,9 +884,8 @@ function renderSearchResults(results, query) {
                 return;
             }
             
-            // If it has a category key, switch to that category & mode first
-            if (tool.categoryKey) {
-                switchCategory(tool.categoryKey);
+            // Switch to the tool's mode first if defined
+            if (tool.mode) {
                 switchMode(tool.mode);
             }
             
@@ -949,13 +969,17 @@ function showSettingsModal() {
     if (overlay) {
         const input = overlay.querySelector('#settings-api-key');
         if (input) input.value = localStorage.getItem('fileforge_gemini_api_key') || '';
+        overlay.style.display = '';
         overlay.classList.add('active');
     }
 }
 
 function hideSettingsModal() {
     const overlay = document.getElementById('settings-modal');
-    if (overlay) overlay.classList.remove('active');
+    if (overlay) {
+        overlay.style.display = '';
+        overlay.classList.remove('active');
+    }
 }
 
 function saveSettings() {
@@ -1094,7 +1118,7 @@ document.addEventListener('DOMContentLoaded', () => {
             modeToggle.style.display = 'flex';
             searchContainer.style.display = 'flex';
             const scBox = document.getElementById('smart-convert-box');
-            if (scBox) scBox.style.display = (window.currentMode === 'fetch') ? 'none' : 'block';
+            if (scBox) scBox.style.display = 'block';
         });
     }
 
@@ -1177,7 +1201,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('.modal-overlay').forEach(modal => {
         modal.addEventListener('click', (e) => {
             if (e.target === modal) {
-                modal.style.display = 'none';
+                modal.style.display = '';
                 modal.classList.remove('active');
             }
         });
@@ -1190,12 +1214,6 @@ document.addEventListener('DOMContentLoaded', () => {
             if (toolId) showPanel(toolId);
         });
     });
-
-    // Render initial tools
-    renderTools();
-
-    // Initialize search
-    initSearch();
 
     // Initialize tool handlers
     if (typeof initPdfToImage === 'function') initPdfToImage();
@@ -1274,10 +1292,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
 function getInstalledToolIds() {
     let installedToolIds = new Set();
-    // Collect all native tool IDs across all modes
+    // Collect all available native tool IDs across all modes
     Object.values(window.TOOLS).forEach(toolArray => {
         if (Array.isArray(toolArray)) {
-            toolArray.forEach(t => installedToolIds.add(t.id));
+            toolArray.forEach(t => {
+                if (t.active !== false && hasToolPanel(t.id)) {
+                    installedToolIds.add(t.id);
+                }
+            });
         }
     });
     // Collect plugin tool IDs (both raw IDs and prefixed IDs)

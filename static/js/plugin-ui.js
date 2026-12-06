@@ -92,10 +92,10 @@ function openPluginTool(pluginId, toolId) {
     
     document.querySelectorAll('.tool-panel').forEach(p => {
         p.classList.remove('active');
-        p.style.display = 'none';
+        p.style.display = '';
     });
+    panel.style.display = '';
     panel.classList.add('active');
-    panel.style.display = 'block';
     
     // Bind file upload UI events
     bindDynamicUploadEvents(panelId);
